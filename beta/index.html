@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pizzatastico – Private Kitchen Beta Cockpit</title>
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <link rel="icon" type="image/png" href="/assets/images/boy_hd_no_banner.png">
+  <link rel="stylesheet" href="/assets/css/fonts.css">
+  <link rel="stylesheet" href="/assets/css/kitchen.css">
+</head>
+<body class="pz-k-body">
+  <div class="pz-k-shell">
+    <header class="pz-k-header">
+      <div class="pz-k-header-inner">
+        <div class="pz-k-brand">
+          <img src="/assets/images/boy_hd_no_banner.png" alt="Pizzatastico" class="pz-k-mascot">
+          <div>
+            <div class="pz-k-brand-title">
+              <span>PIZZATASTICO</span>
+              <span class="pz-k-badge">Private Beta · Kitchen Monitor</span>
+            </div>
+            <div class="pz-k-brand-sub" id="header-sub">Inhaber-Prototyp · Live-Sync &amp; Browser-Teilen (v2.7.0)</div>
+          </div>
+        </div>
+        <div class="pz-k-controls">
+          <span id="sync-status-pill" class="pz-k-pill pz-k-hidden">
+            <span id="sync-dot" class="pz-k-sync-dot"></span>
+            <span id="sync-status-text">Sync...</span>
+          </span>
+          <button id="btn-lang" type="button" class="pz-k-btn pz-k-btn-sm">DE</button>
+          <button id="btn-weight" type="button" class="pz-k-btn pz-k-btn-sm">g</button>
+          <button id="btn-temp" type="button" class="pz-k-btn pz-k-btn-sm">°C</button>
+          <button id="btn-theme" type="button" class="pz-k-btn pz-k-btn-sm">☀️</button>
+          <a href="/beta/r/" class="pz-k-btn pz-k-btn-sm">Share-Viewer</a>
+          <span id="owner-user-pill" class="pz-k-pill pz-k-hidden"></span>
+          <button id="btn-logout" type="button" class="pz-k-btn pz-k-btn-sm pz-k-btn-danger pz-k-hidden">Abmelden</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Strict Three-Layer Owner Auth Gate -->
+    <section id="auth-gate" class="pz-k-auth-wrap">
+      <div class="pz-k-auth-card">
+        <div class="pz-k-auth-icon">🔒</div>
+        <h1>Privater Kitchen-Beta Prototyp</h1>
+        <p>
+          Dieser Prototyp (Live-Küchenmonitor &amp; Browser-Teigplan) ist serverseitig und per Kontoprüfung ausschließlich für dein verifiziertes Inhaber-Konto freigeschaltet.
+        </p>
+        <button id="btn-google-login" type="button" class="pz-k-btn pz-k-btn-primary pz-k-auth-btn">
+          Mit Inhaber-Google-Konto anmelden
+        </button>
+        <p id="auth-error" class="pz-k-auth-error pz-k-hidden"></p>
+      </div>
+    </section>
+
+    <!-- Main App Container (Hidden & Empty until Auth Gate succeeds) -->
+    <main id="app-main" class="pz-k-main pz-k-hidden">
+      <div class="pz-k-sync-banner pz-k-toolbar-row">
+        <div class="pz-k-meta-row" id="backup-meta-row"></div>
+        <div class="pz-k-meta-row" id="pro-meta-row"></div>
+      </div>
+
+      <div class="pz-k-tabs-bar">
+        <div class="pz-k-tabs" role="tablist">
+          <button type="button" class="pz-k-tab is-active" data-tab="active">
+            <span id="lbl-tab-active">Aktive Teigführungen</span>
+            <span class="pz-k-tab-count" id="count-active">0</span>
+          </button>
+          <button type="button" class="pz-k-tab" data-tab="recipes">
+            <span id="lbl-tab-recipes">Meine Rezepte</span>
+            <span class="pz-k-tab-count" id="count-recipes">0</span>
+          </button>
+          <button type="button" class="pz-k-tab" data-tab="history">
+            <span id="lbl-tab-history">Back-Verlauf</span>
+            <span class="pz-k-tab-count" id="count-history">0</span>
+          </button>
+        </div>
+        <div id="tab-right-controls" class="pz-k-controls"></div>
+      </div>
+
+      <div id="tab-content-area"></div>
+    </main>
+  </div>
+
+  <script type="module">
+    import {
+      doc,
+      getDoc,
+      onSnapshot
+    } from 'https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js';
+    import {
+      createDemoSessionModel,
+      formatDateTimeShort,
+      formatTemp,
+      formatWeight,
+      normalizeToModel,
+      prefermentLabel,
+      yeastLabel
+    } from '/assets/js/pz-dough-codec.js';
+    import {
+      clearNode,
+      createWakeLockController,
+      el,
+      initFirebaseServices,
+      openQrModal,
+      renderKitchenWorkspace,
+      setupOwnerAuthGate,
+      showToast
+    } from '/assets/js/pz-kitchen-ui.js';
+
+    const { auth, db } = initFirebaseServices();
+
+    const state = {
+      lang: 'de',
+      weightUnit: 'metric',
+      tempUnit: 'C',
+      lightTheme: false,
+      focusMode: false,
+      activeTab: 'active',
+      backupData: null,
+      isProUser: false,
+      activeSessions: [],
+      recipes: [],
+      rawRecipes: [],
+      pastSessions: [],
+      selectedSessionIdx: 0,
+      selectedRecipeIdx: 0,
+      selectedHistoryIdx: 0,
+      recipeTargetOverrideMs: null,
+      recipeSearch: '',
+      demoActive: false,
+      demoModel: null,
+      localDone: {}
+    };
+
+    let backupUnsub = null;
+    let tickTimer = null;
+    let activeTickFn = null;
+
+    const wakeLockCtrl = createWakeLockController((active) => {
+      if (state.activeTab === 'active' || state.activeTab === 'recipes') {
+        renderCurrentTab();
+      }
+    });
+
+    const btnLang = document.getElementById('btn-lang');
+    const btnWeight = document.getElementById('btn-weight');
+    const btnTemp = document.getElementById('btn-temp');
+    const btnTheme = document.getElementById('btn-theme');
+    const syncPill = document.getElementById('sync-status-pill');
+    const syncDot = document.getElementById('sync-dot');
+    const syncText = document.getElementById('sync-status-text');
+    const backupMetaRow = document.getElementById('backup-meta-row');
+    const proMetaRow = document.getElementById('pro-meta-row');
+    const tabRightControls = document.getElementById('tab-right-controls');
+    const contentArea = document.getElementById('tab-content-area');
+
+    function updateHeaderButtons() {
+      btnLang.textContent = state.lang.toUpperCase();
+      btnWeight.textContent = state.weightUnit === 'imperial' ? 'oz' : 'g';
+      btnTemp.textContent = state.tempUnit === 'F' ? '°F' : '°C';
+      btnTheme.textContent = state.lightTheme ? '🌙' : '☀️';
+      document.body.classList.toggle('pz-k-light', state.lightTheme);
+      document.body.classList.toggle('pz-k-focus', state.focusMode);
+
+      document.getElementById('lbl-tab-active').textContent =
+        state.lang === 'en' ? 'Active Sessions' : 'Aktive Teigführungen';
+      document.getElementById('lbl-tab-recipes').textContent =
+        state.lang === 'en' ? 'My Recipes' : 'Meine Rezepte';
+      document.getElementById('lbl-tab-history').textContent =
+        state.lang === 'en' ? 'Bake History' : 'Back-Verlauf';
+    }
+
+    btnLang.addEventListener('click', () => {
+      state.lang = state.lang === 'de' ? 'en' : 'de';
+      updateHeaderButtons();
+      renderMetaBanner();
+      renderCurrentTab();
+    });
+    btnWeight.addEventListener('click', () => {
+      state.weightUnit = state.weightUnit === 'metric' ? 'imperial' : 'metric';
+      updateHeaderButtons();
+      renderCurrentTab();
+    });
+    btnTemp.addEventListener('click', () => {
+      state.tempUnit = state.tempUnit === 'C' ? 'F' : 'C';
+      updateHeaderButtons();
+      renderCurrentTab();
+    });
+    btnTheme.addEventListener('click', () => {
+      state.lightTheme = !state.lightTheme;
+      updateHeaderButtons();
+    });
+
+    document.querySelectorAll('.pz-k-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.activeTab = btn.dataset.tab;
+        state.focusMode = false;
+        updateHeaderButtons();
+        document.querySelectorAll('.pz-k-tab').forEach((t) => {
+          t.classList.toggle('is-active', t.dataset.tab === state.activeTab);
+        });
+        renderCurrentTab();
+      });
+    });
+
+    function renderMetaBanner() {
+      clearNode(backupMetaRow);
+      clearNode(proMetaRow);
+
+      if (state.backupData && state.backupData.clientUpdatedAtIso) {
+        const tsMs = Date.parse(state.backupData.clientUpdatedAtIso);
+        const label = Number.isFinite(tsMs)
+          ? formatDateTimeShort(tsMs, state.lang)
+          : state.backupData.clientUpdatedAtIso;
+        backupMetaRow.appendChild(
+          el(
+            'span',
+            'pz-k-pill',
+            `${state.lang === 'en' ? 'App Backup' : 'Stand App-Backup'}: ${label}`
+          )
+        );
+      } else {
+        backupMetaRow.appendChild(
+          el(
+            'span',
+            'pz-k-pill',
+            state.lang === 'en' ? 'No cloud backup found yet' : 'Noch kein Cloud-Backup vorhanden'
+          )
+        );
+      }
+
+      backupMetaRow.appendChild(
+        el(
+          'span',
+          'pz-k-badge pz-k-badge-muted',
+          state.lang === 'en'
+            ? 'Read-only · Sync manually in App Settings if needed'
+            : 'Read-Only · Bei Bedarf in App unter Cloud-Backup syncen'
+        )
+      );
+
+      proMetaRow.appendChild(
+        el(
+          'span',
+          `pz-k-badge ${state.isProUser ? 'pz-k-badge-ok' : 'pz-k-badge-muted'}`,
+          state.isProUser ? 'Pro Account' : 'Free Account'
+        )
+      );
+    }
+
+    function toggleLocalStep(scopeKey, phaseId) {
+      if (!state.localDone[scopeKey]) state.localDone[scopeKey] = {};
+      const k = String(phaseId);
+      state.localDone[scopeKey][k] = !state.localDone[scopeKey][k];
+      renderCurrentTab();
+    }
+
+    function startTicker() {
+      if (tickTimer) clearInterval(tickTimer);
+      tickTimer = setInterval(() => {
+        if (activeTickFn) activeTickFn();
+      }, 1000);
+    }
+
+    function stopTicker() {
+      if (tickTimer) {
+        clearInterval(tickTimer);
+        tickTimer = null;
+      }
+      activeTickFn = null;
+    }
+
+    function toDatetimeLocalValue(ms) {
+      const d = new Date(ms);
+      const pad = (n) => String(n).padStart(2, '0');
+      return (
+        d.getFullYear() +
+        '-' +
+        pad(d.getMonth() + 1) +
+        '-' +
+        pad(d.getDate()) +
+        'T' +
+        pad(d.getHours()) +
+        ':' +
+        pad(d.getMinutes())
+      );
+    }
+
+    function renderActiveTab() {
+      clearNode(tabRightControls);
+      activeTickFn = null;
+
+      const list = state.demoActive && state.demoModel
+        ? [state.demoModel]
+        : state.activeSessions;
+
+      if (list.length === 0) {
+        const empty = el('div', 'pz-k-card');
+        empty.appendChild(
+          el(
+            'h2',
+            'pz-k-display',
+            state.lang === 'en' ? 'No active dough session in Cloud Backup' : 'Keine aktive Teigführung im Cloud-Backup'
+          )
+        );
+        const p = el(
+          'p',
+          null,
+          state.lang === 'en'
+            ? 'Start a session in the Pizzatastico app and sync Cloud Backup — or test the kitchen monitor right now using a saved recipe or the 24h Neapolitan demo.'
+            : 'Starte eine Session in der Pizzatastico-App und tippe auf Cloud-Backup — oder teste den Küchenmonitor sofort mit einem deiner gespeicherten Rezepte bzw. der 24h-Neapolitana Demo.'
+        );
+        p.style.color = 'var(--k-text-muted)';
+        p.style.fontSize = '0.9rem';
+        empty.appendChild(p);
+
+        const row = el('div', 'pz-k-action-bar');
+        if (state.recipes.length > 0) {
+          const btnGoRecipes = el(
+            'button',
+            'pz-k-btn pz-k-btn-primary',
+            state.lang === 'en' ? `Open Saved Recipes (${state.recipes.length})` : `Gespeicherte Rezepte öffnen (${state.recipes.length})`
+          );
+          btnGoRecipes.type = 'button';
+          btnGoRecipes.addEventListener('click', () => {
+            document.querySelector('.pz-k-tab[data-tab="recipes"]').click();
+          });
+          row.appendChild(btnGoRecipes);
+        }
+
+        const btnDemo = el(
+          'button',
+          'pz-k-btn',
+          state.lang === 'en' ? '🍕 Load 24h Neapolitan Demo' : '🍕 24h-Neapolitana Demo testen'
+        );
+        btnDemo.type = 'button';
+        btnDemo.addEventListener('click', () => {
+          state.demoActive = true;
+          state.demoModel = createDemoSessionModel();
+          renderActiveTab();
+        });
+        row.appendChild(btnDemo);
+        empty.appendChild(row);
+        clearNode(contentArea);
+        contentArea.appendChild(empty);
+        return;
+      }
+
+      if (state.demoActive) {
+        const btnExitDemo = el('button', 'pz-k-btn pz-k-btn-sm pz-k-btn-active', state.lang === 'en' ? 'Exit Demo' : 'Demo schließen');
+        btnExitDemo.type = 'button';
+        btnExitDemo.addEventListener('click', () => {
+          state.demoActive = false;
+          state.demoModel = null;
+          renderActiveTab();
+        });
+        tabRightControls.appendChild(btnExitDemo);
+      } else if (list.length > 1) {
+        const select = el('select', 'pz-k-input');
+        list.forEach((sess, idx) => {
+          const opt = document.createElement('option');
+          opt.value = String(idx);
+          opt.textContent = `${sess.recipeName} (${sess.doughBalls}×)`;
+          if (idx === state.selectedSessionIdx) opt.selected = true;
+          select.appendChild(opt);
+        });
+        select.addEventListener('change', () => {
+          state.selectedSessionIdx = Number(select.value) || 0;
+          renderActiveTab();
+        });
+        tabRightControls.appendChild(select);
+      }
+
+      const safeIdx = Math.min(state.selectedSessionIdx, list.length - 1);
+      const model = list[safeIdx];
+      const scopeKey = `sess:${model.id || safeIdx}`;
+      const res = renderKitchenWorkspace({
+        container: contentArea,
+        model,
+        lang: state.lang,
+        weightUnit: state.weightUnit,
+        tempUnit: state.tempUnit,
+        localDoneMap: state.localDone[scopeKey] || {},
+        onToggleLocalStep: (pid) => toggleLocalStep(scopeKey, pid),
+        wakeLockCtrl,
+        isFocusMode: state.focusMode,
+        onToggleFocusMode: () => {
+          state.focusMode = !state.focusMode;
+          updateHeaderButtons();
+          renderActiveTab();
+        }
+      });
+      activeTickFn = res.tick;
+    }
+
+    function renderRecipesTab() {
+      clearNode(tabRightControls);
+      activeTickFn = null;
+      clearNode(contentArea);
+
+      const searchInput = el('input', 'pz-k-input');
+      searchInput.type = 'search';
+      searchInput.placeholder = state.lang === 'en' ? 'Search recipes...' : 'Rezepte suchen...';
+      searchInput.value = state.recipeSearch;
+      searchInput.addEventListener('input', () => {
+        state.recipeSearch = searchInput.value;
+        renderRecipesTab();
+      });
+      tabRightControls.appendChild(searchInput);
+
+      const q = state.recipeSearch.trim().toLowerCase();
+      const filtered = state.recipes.filter((r) => !q || r.recipeName.toLowerCase().includes(q));
+
+      if (filtered.length === 0) {
+        const empty = el('div', 'pz-k-card', state.lang === 'en' ? 'No recipes match your filter.' : 'Keine gespeicherten Rezepte gefunden.');
+        contentArea.appendChild(empty);
+        return;
+      }
+
+      const grid = el('div', 'pz-k-cards-grid');
+      filtered.forEach((r) => {
+        const origIdx = state.recipes.indexOf(r);
+        const card = el('div', `pz-k-item-card ${origIdx === state.selectedRecipeIdx ? 'is-selected' : ''}`);
+
+        const top = el('div');
+        const head = el('div', 'pz-k-meta-row');
+        head.appendChild(el('span', 'pz-k-badge', prefermentLabel(r.prefermentType, state.lang)));
+        head.appendChild(el('span', 'pz-k-badge pz-k-badge-muted', yeastLabel(r.yeastType, state.lang)));
+        top.appendChild(head);
+
+        const title = el('h3', 'pz-k-display', r.recipeName);
+        title.style.margin = '0.45rem 0 0.2rem';
+        title.style.fontSize = '1.02rem';
+        top.appendChild(title);
+
+        const stats = el(
+          'div',
+          null,
+          `${r.doughBalls} × ${formatWeight(r.ballWeight, state.weightUnit, state.lang, 0)} · ${r.hydrationPercent.toFixed(0)}% Hydr. · ${r.calcTotal.toFixed(1)} ${state.lang === 'en' ? 'h' : 'Std.'} · ${formatTemp(r.ovenTemp, state.tempUnit, 0)}`
+        );
+        stats.style.fontSize = '0.8rem';
+        stats.style.color = 'var(--k-text-muted)';
+        top.appendChild(stats);
+
+        card.appendChild(top);
+        card.addEventListener('click', () => {
+          state.selectedRecipeIdx = origIdx;
+          state.recipeTargetOverrideMs = null;
+          renderRecipesTab();
+        });
+        grid.appendChild(card);
+      });
+      contentArea.appendChild(grid);
+
+      const safeIdx = Math.min(state.selectedRecipeIdx, state.recipes.length - 1);
+      const selectedBase = state.recipes[safeIdx];
+      const rawSnapshot = state.rawRecipes[safeIdx] || selectedBase;
+      const effectiveTargetMs = state.recipeTargetOverrideMs != null
+        ? state.recipeTargetOverrideMs
+        : (selectedBase.targetTimeMs || (Date.now() + Math.max(2, selectedBase.calcTotal || 24) * 3600000));
+      const previewModel = normalizeToModel(
+        {
+          id: `recipe-${selectedBase.dnaHash || safeIdx}`,
+          startedAt: new Date(effectiveTargetMs - Math.max(1, selectedBase.calcTotal || 24) * 3600000).toISOString(),
+          sessionStatus: 'active',
+          recipeSnapshot: {
+            ...rawSnapshot,
+            startTime: null,
+            targetTime: new Date(effectiveTargetMs).toISOString()
+          }
+        },
+        { overrideTargetTimeMs: effectiveTargetMs }
+      );
+
+      const detailWrap = el('div');
+      detailWrap.style.marginTop = '1rem';
+      const scopeKey = `rec:${selectedBase.dnaHash || safeIdx}`;
+      const res = renderKitchenWorkspace({
+        container: detailWrap,
+        model: previewModel,
+        lang: state.lang,
+        weightUnit: state.weightUnit,
+        tempUnit: state.tempUnit,
+        localDoneMap: state.localDone[scopeKey] || {},
+        onToggleLocalStep: (pid) => toggleLocalStep(scopeKey, pid),
+        wakeLockCtrl,
+        isFocusMode: state.focusMode,
+        onToggleFocusMode: () => {
+          state.focusMode = !state.focusMode;
+          updateHeaderButtons();
+          renderRecipesTab();
+        },
+        extraControlsBuilder: () => {
+          const wrap = el('div', 'pz-k-action-bar');
+          wrap.style.marginTop = '0.65rem';
+          const lbl = el('label', 'pz-k-pill', state.lang === 'en' ? 'Target Dinner Time (Preview):' : 'Wunsch-Essenszeit (Vorschau):');
+          const picker = el('input', 'pz-k-input');
+          picker.type = 'datetime-local';
+          picker.value = toDatetimeLocalValue(effectiveTargetMs);
+          picker.addEventListener('change', () => {
+            const parsed = Date.parse(picker.value);
+            if (Number.isFinite(parsed)) {
+              state.recipeTargetOverrideMs = parsed;
+              renderRecipesTab();
+            }
+          });
+          wrap.append(lbl, picker);
+          return wrap;
+        }
+      });
+      contentArea.appendChild(detailWrap);
+      activeTickFn = res.tick;
+    }
+
+    function renderHistoryTab() {
+      clearNode(tabRightControls);
+      activeTickFn = null;
+      clearNode(contentArea);
+
+      if (state.pastSessions.length === 0) {
+        contentArea.appendChild(
+          el('div', 'pz-k-card', state.lang === 'en' ? 'No past baking sessions in Cloud Backup yet.' : 'Noch keine abgeschlossenen Sessions im Cloud-Backup.')
+        );
+        return;
+      }
+
+      const grid = el('div', 'pz-k-cards-grid');
+      state.pastSessions.forEach((h, idx) => {
+        const card = el('div', `pz-k-item-card ${idx === state.selectedHistoryIdx ? 'is-selected' : ''}`);
+        const top = el('div');
+
+        const badges = el('div', 'pz-k-meta-row');
+        if (h.rating > 0) badges.appendChild(el('span', 'pz-k-badge', '★'.repeat(h.rating)));
+        if (h.timingScore != null) badges.appendChild(el('span', 'pz-k-badge pz-k-badge-ok', `${h.timingScore}%`));
+        badges.appendChild(el('span', 'pz-k-badge pz-k-badge-muted', formatDateTimeShort(h.startedAtMs, state.lang)));
+        top.appendChild(badges);
+
+        const title = el('h3', 'pz-k-display', h.recipeName);
+        title.style.margin = '0.45rem 0 0.2rem';
+        title.style.fontSize = '1.02rem';
+        top.appendChild(title);
+
+        const stats = el(
+          'div',
+          null,
+          `${h.doughBalls} × ${formatWeight(h.ballWeight, state.weightUnit, state.lang, 0)} · ${h.hydrationPercent.toFixed(0)}% · ${formatTemp(h.ovenTemp, state.tempUnit, 0)}`
+        );
+        stats.style.fontSize = '0.8rem';
+        stats.style.color = 'var(--k-text-muted)';
+        top.appendChild(stats);
+
+        card.appendChild(top);
+        card.addEventListener('click', () => {
+          state.selectedHistoryIdx = idx;
+          renderHistoryTab();
+        });
+        grid.appendChild(card);
+      });
+      contentArea.appendChild(grid);
+
+      const safeIdx = Math.min(state.selectedHistoryIdx, state.pastSessions.length - 1);
+      const selected = state.pastSessions[safeIdx];
+      const detailWrap = el('div');
+      detailWrap.style.marginTop = '1rem';
+      const scopeKey = `hist:${selected.id || safeIdx}`;
+      const res = renderKitchenWorkspace({
+        container: detailWrap,
+        model: selected,
+        lang: state.lang,
+        weightUnit: state.weightUnit,
+        tempUnit: state.tempUnit,
+        localDoneMap: state.localDone[scopeKey] || {},
+        onToggleLocalStep: (pid) => toggleLocalStep(scopeKey, pid),
+        wakeLockCtrl: null,
+        isFocusMode: false,
+        onToggleFocusMode: null
+      });
+      contentArea.appendChild(detailWrap);
+      activeTickFn = res.tick;
+    }
+
+    function renderCurrentTab() {
+      if (state.activeTab === 'recipes') renderRecipesTab();
+      else if (state.activeTab === 'history') renderHistoryTab();
+      else renderActiveTab();
+    }
+
+    function applyCloudBackupPayload(data) {
+      state.backupData = data || null;
+      const settings = (data && data.settings && typeof data.settings === 'object') ? data.settings : {};
+      if (settings.language === 'en' || settings.language === 'de') {
+        state.lang = settings.language;
+      }
+      if (settings.weightUnit === 'imperial' || settings.weightUnit === 'metric') {
+        state.weightUnit = settings.weightUnit;
+      }
+      if (settings.temperatureUnit === 'F' || settings.temperatureUnit === 'C') {
+        state.tempUnit = settings.temperatureUnit;
+      }
+
+      const rawActive = Array.isArray(data && data.activeSessions) ? data.activeSessions : [];
+      const rawRecipes = Array.isArray(data && data.recipes) ? data.recipes : [];
+      const rawPast = Array.isArray(data && data.pastSessions) ? data.pastSessions : [];
+
+      state.activeSessions = rawActive.map((s) => normalizeToModel(s));
+      state.rawRecipes = rawRecipes;
+      state.recipes = rawRecipes.map((r) => normalizeToModel(r));
+      state.pastSessions = rawPast.map((s) => normalizeToModel(s));
+
+      document.getElementById('count-active').textContent = String(state.activeSessions.length);
+      document.getElementById('count-recipes').textContent = String(state.recipes.length);
+      document.getElementById('count-history').textContent = String(state.pastSessions.length);
+
+      updateHeaderButtons();
+      renderMetaBanner();
+      renderCurrentTab();
+    }
+
+    setupOwnerAuthGate({
+      auth,
+      db,
+      onSignedOut: () => {
+        if (backupUnsub) {
+          backupUnsub();
+          backupUnsub = null;
+        }
+        stopTicker();
+        syncPill.classList.add('pz-k-hidden');
+        clearNode(contentArea);
+      },
+      onAuthorized: async (user) => {
+        updateHeaderButtons();
+        startTicker();
+        syncPill.classList.remove('pz-k-hidden');
+        syncDot.classList.remove('is-warn');
+        syncText.textContent = 'Live-Sync aktiv';
+
+        try {
+          const userSnap = await getDoc(doc(db, 'users', user.uid));
+          state.isProUser = userSnap.exists() && userSnap.data()?.isPremium === true;
+        } catch (_) {
+          state.isProUser = false;
+        }
+
+        if (backupUnsub) backupUnsub();
+        const backupRef = doc(db, 'users', user.uid, 'cloud_backup', 'data');
+        backupUnsub = onSnapshot(
+          backupRef,
+          (snap) => {
+            syncDot.classList.remove('is-warn');
+            syncText.textContent = 'Live-Sync aktiv';
+            applyCloudBackupPayload(snap.exists() ? snap.data() : null);
+          },
+          (err) => {
+            syncDot.classList.add('is-warn');
+            syncText.textContent = 'Sync-Fehler';
+            showToast(`Firestore-Fehler: ${err && err.message ? err.message : err}`);
+          }
+        );
+      }
+    });
+  </script>
+</body>
+</html>
