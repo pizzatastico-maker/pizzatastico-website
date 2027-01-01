@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pizzatastico – Geteilter Teigplan</title>
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <link rel="icon" type="image/png" href="/assets/images/boy_hd_no_banner.png">
+  <link rel="stylesheet" href="/assets/css/fonts.css">
+  <style>
+    :root {
+      --bg: #f6f1ea;
+      --card: #ffffff;
+      --inset: #fbf8f3;
+      --border: #e4d8c8;
+      --ink: #1f1712;
+      --muted: #6b5b4e;
+      --accent: #9e3316;
+      --accent-soft: #f9eae4;
+      --ok-bg: #dcfce7;
+      --ok-fg: #065f46;
+      --cold-bg: #e0f2fe;
+      --cold-fg: #075985;
+      --pref-bg: #ede9fe;
+      --pref-fg: #5b21b6;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #151210;
+        --card: #211c19;
+        --inset: #191512;
+        --border: #3a3029;
+        --ink: #f8f2eb;
+        --muted: #b8a89a;
+        --accent: #d95a32;
+        --accent-soft: #381e16;
+        --ok-bg: #064e3b;
+        --ok-fg: #6ee7b7;
+        --cold-bg: #0c4a6e;
+        --cold-fg: #7dd3fc;
+        --pref-bg: #2e1065;
+        --pref-fg: #c4b5fd;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px 16px 40px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .wrap { width: 100%; max-width: 520px; }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 18px;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--ink);
+    }
+    .mascot {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      object-fit: cover;
+      background: var(--accent-soft);
+      border: 1px solid var(--border);
+    }
+    .brand-title {
+      font-family: "Literata", Georgia, serif;
+      font-weight: 700;
+      font-size: 1.12rem;
+      line-height: 1.1;
+    }
+    .brand-sub { font-size: 0.78rem; color: var(--muted); }
+    .lang-btn {
+      background: var(--card);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px 12px;
+      font-weight: 700;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 20px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.08);
+    }
+    .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .badge-cold { background: var(--cold-bg); color: var(--cold-fg); }
+    .badge-pref { background: var(--pref-bg); color: var(--pref-fg); }
+    .badge-ok { background: var(--ok-bg); color: var(--ok-fg); }
+    h1 {
+      margin: 0 0 12px;
+      font-family: "Literata", Georgia, serif;
+      font-size: 1.45rem;
+      line-height: 1.25;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .metric {
+      background: var(--inset);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .metric-label { font-size: 0.74rem; color: var(--muted); font-weight: 600; }
+    .metric-val { font-size: 1.05rem; font-weight: 800; margin-top: 2px; }
+    .notes {
+      background: var(--inset);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 0.88rem;
+      color: var(--muted);
+      white-space: pre-wrap;
+      margin-bottom: 14px;
+    }
+    .code-box {
+      background: var(--inset);
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 0.82rem;
+      font-weight: 700;
+      word-break: break-all;
+      margin-bottom: 14px;
+      color: var(--ink);
+    }
+    .btn {
+      width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border-radius: 12px;
+      padding: 13px 16px;
+      font-weight: 800;
+      font-size: 0.96rem;
+      text-decoration: none;
+      cursor: pointer;
+      border: none;
+      transition: transform 0.08s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { background: var(--accent); color: #fff; margin-bottom: 8px; }
+    .btn-secondary {
+      background: transparent;
+      color: var(--ink);
+      border: 1px solid var(--border);
+    }
+    .store-section {
+      margin-top: 18px;
+      text-align: center;
+    }
+    .store-label {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    .store-badges {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .store-badges img { height: 42px; display: block; }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1f1712;
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    }
+    .error-text { color: #dc2626; font-size: 0.92rem; line-height: 1.4; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="header">
+      <a class="brand" href="https://pizzatastico.com/">
+        <img class="mascot" src="/assets/images/boy_hd_no_banner.png" alt="Pizzatastico">
+        <div>
+          <div class="brand-title">Pizzatastico</div>
+          <div class="brand-sub" id="subtitle">Geteilter Teigplan</div>
+        </div>
+      </a>
+      <button type="button" class="lang-btn" id="btn-lang">DE</button>
+    </header>
+
+    <main id="card" class="card">
+      <p id="loading-text">Lade Rezept…</p>
+    </main>
+
+    <section class="store-section">
+      <div class="store-label" id="store-label">Noch keine Pizzatastico-App?</div>
+      <div class="store-badges">
+        <a href="https://play.google.com/store/apps/details?id=com.pizzatastico.pizzatastico_flutter" target="_blank" rel="noopener">
+          <img src="/assets/images/badges/google-play-badge.svg" alt="Google Play Store">
+        </a>
+        <a href="https://apps.apple.com/app/id6811171643" target="_blank" rel="noopener">
+          <img src="/assets/images/badges/app-store-badge.svg" alt="Apple App Store">
+        </a>
+      </div>
+    </section>
+  </div>
+
+  <script type="module">
+    import { decodePz1ShareCode, yeastLabel, prefermentLabel } from '/assets/js/pz-dough-codec.js';
+
+    const FIRESTORE_BASE = 'https://firestore.googleapis.com/v1/projects/pizzatastico-40234/databases/(default)/documents/shared_codes/';
+
+    const TEXT = {
+      de: {
+        subtitle: 'Geteilter Teigplan',
+        loading: 'Lade Rezept…',
+        storeLabel: 'Noch keine Pizzatastico-App?',
+        recipe: 'Rezept',
+        session: 'Session',
+        coldProof: 'Kalte Gare',
+        unnamed: 'Pizzatastico Teig',
+        balls: 'Teiglinge',
+        hydration: 'Hydratation',
+        salt: 'Salz',
+        oven: 'Ofentemperatur',
+        yeast: 'Triebmittel',
+        room: 'Raumtemperatur',
+        target: 'Backtermin',
+        stepsDone: 'Schritte erledigt',
+        openApp: 'In Pizzatastico öffnen',
+        copyCode: 'Code kopieren',
+        copied: 'Code kopiert!',
+        errMissing: 'Kein Rezept-Code im Link gefunden.',
+        errNotFound: 'Dieser Kurzlink wurde nicht gefunden.',
+        errInvalid: 'Dieser Share-Code konnte nicht gelesen werden.'
+      },
+      en: {
+        subtitle: 'Shared dough plan',
+        loading: 'Loading recipe…',
+        storeLabel: "Don't have Pizzatastico yet?",
+        recipe: 'Recipe',
+        session: 'Session',
+        coldProof: 'Cold proof',
+        unnamed: 'Pizzatastico Dough',
+        balls: 'Dough balls',
+        hydration: 'Hydration',
+        salt: 'Salt',
+        oven: 'Oven temp',
+        yeast: 'Leavening',
+        room: 'Room temp',
+        target: 'Bake time',
+        stepsDone: 'Steps done',
+        openApp: 'Open in Pizzatastico',
+        copyCode: 'Copy code',
+        copied: 'Code copied!',
+        errMissing: 'No recipe code found in this link.',
+        errNotFound: 'This short link was not found.',
+        errInvalid: 'Could not read this share code.'
+      }
+    };
+
+    let lang = (navigator.language || 'de').toLowerCase().startsWith('de') ? 'de' : 'en';
+    let loadedModel = null;
+    let deepLinkUrl = 'https://pizzatastico.com/';
+    let copyValue = '';
+    let errorKey = null;
+
+    function t(k) { return TEXT[lang][k] || k; }
+
+    function makeEl(tag, cls, text) {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text != null) n.textContent = String(text);
+      return n;
+    }
+
+    function showToast(msg) {
+      const old = document.getElementById('pz-toast');
+      if (old) old.remove();
+      const el = makeEl('div', 'toast', msg);
+      el.id = 'pz-toast';
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 2200);
+    }
+
+    function render() {
+      document.documentElement.lang = lang;
+      document.getElementById('btn-lang').textContent = lang.toUpperCase();
+      document.getElementById('subtitle').textContent = t('subtitle');
+      document.getElementById('store-label').textContent = t('storeLabel');
+
+      const card = document.getElementById('card');
+      while (card.firstChild) card.removeChild(card.firstChild);
+
+      if (errorKey) {
+        card.appendChild(makeEl('p', 'error-text', t(errorKey)));
+        return;
+      }
+      if (!loadedModel) {
+        card.appendChild(makeEl('p', null, t('loading')));
+        return;
+      }
+
+      const m = loadedModel;
+      const badges = makeEl('div', 'badges');
+      badges.appendChild(makeEl('span', 'badge', m.isSession ? t('session') : t('recipe')));
+      if (m.isColdProofActive && m.coldHours > 0) {
+        badges.appendChild(makeEl('span', 'badge badge-cold', `${Math.round(m.coldHours)}h ${t('coldProof')}`));
+      }
+      if (m.prefermentType > 0) {
+        badges.appendChild(makeEl('span', 'badge badge-pref', `${prefermentLabel(m.prefermentType, lang)} ${Math.round(m.prefermentSharePercent)}%`));
+      }
+      if (m.isSession && m.completedStepsCount > 0) {
+        badges.appendChild(makeEl('span', 'badge badge-ok', `${m.completedStepsCount} ${t('stepsDone')}`));
+      }
+      card.appendChild(badges);
+
+      card.appendChild(makeEl('h1', null, m.recipeName || t('unnamed')));
+
+      const grid = makeEl('div', 'grid');
+      const addMetric = (label, value) => {
+        const box = makeEl('div', 'metric');
+        box.appendChild(makeEl('div', 'metric-label', label));
+        box.appendChild(makeEl('div', 'metric-val', value));
+        grid.appendChild(box);
+      };
+      addMetric(t('balls'), `${m.doughBalls} × ${Math.round(m.ballWeight)} g`);
+      addMetric(t('hydration'), `${m.hydrationPercent.toFixed(1).replace(/\.0$/, '')} %`);
+      addMetric(t('salt'), `${m.saltPercent.toFixed(2).replace(/0$/, '').replace(/\.0$/, '')} %`);
+      addMetric(t('oven'), `${Math.round(m.ovenTemp)} °C`);
+      addMetric(t('yeast'), yeastLabel(m.yeastType, lang));
+      addMetric(t('room'), `${m.roomTemp.toFixed(1).replace(/\.0$/, '')} °C`);
+      if (m.isSession && m.targetTimeMs) {
+        const locale = lang === 'de' ? 'de-DE' : 'en-US';
+        addMetric(
+          t('target'),
+          new Date(m.targetTimeMs).toLocaleString(locale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+        );
+      }
+      card.appendChild(grid);
+
+      if (m.notes) {
+        card.appendChild(makeEl('div', 'notes', m.notes));
+      }
+
+      if (copyValue) {
+        card.appendChild(makeEl('div', 'code-box', copyValue));
+      }
+
+      const openBtn = makeEl('a', 'btn btn-primary', t('openApp'));
+      openBtn.href = deepLinkUrl;
+      card.appendChild(openBtn);
+
+      if (copyValue) {
+        const copyBtn = makeEl('button', 'btn btn-secondary', t('copyCode'));
+        copyBtn.type = 'button';
+        copyBtn.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(copyValue);
+            showToast(t('copied'));
+          } catch (_) {
+            showToast(copyValue);
+          }
+        });
+        card.appendChild(copyBtn);
+      }
+    }
+
+    document.getElementById('btn-lang').addEventListener('click', () => {
+      lang = lang === 'de' ? 'en' : 'de';
+      render();
+    });
+
+    async function load() {
+      const params = new URLSearchParams(window.location.search);
+      const shortParam = (params.get('s') || '').trim();
+      const codeParam = (params.get('c') || '').trim();
+      const hashParam = (window.location.hash || '').replace(/^#/, '').trim();
+
+      let shortId = '';
+      if (/^[A-Za-z0-9]{6,16}$/.test(shortParam)) {
+        shortId = shortParam;
+      } else if (/^PZS-([A-Za-z0-9]{6,16})$/.test(codeParam)) {
+        shortId = codeParam.slice(4);
+      } else if (/^[A-Za-z0-9]{6,16}$/.test(codeParam)) {
+        shortId = codeParam;
+      }
+
+      try {
+        let offlineCode = '';
+        if (shortId) {
+          copyValue = `PZS-${shortId}`;
+          deepLinkUrl = `pizzatastico://import/${encodeURIComponent(shortId)}`;
+          const res = await fetch(FIRESTORE_BASE + encodeURIComponent(shortId));
+          if (res.status === 404) {
+            errorKey = 'errNotFound';
+            render();
+            return;
+          }
+          if (!res.ok) throw new Error('Firestore HTTP ' + res.status);
+          const doc = await res.json();
+          offlineCode = doc && doc.fields && doc.fields.code && doc.fields.code.stringValue
+            ? doc.fields.code.stringValue
+            : '';
+          if (!offlineCode) {
+            errorKey = 'errNotFound';
+            render();
+            return;
+          }
+        } else {
+          const raw = codeParam || hashParam;
+          if (!raw) {
+            errorKey = 'errMissing';
+            render();
+            return;
+          }
+          offlineCode = raw;
+          copyValue = raw;
+          deepLinkUrl = `pizzatastico://import?c=${encodeURIComponent(raw)}`;
+        }
+        loadedModel = await decodePz1ShareCode(offlineCode);
+      } catch (_) {
+        errorKey = 'errInvalid';
+      }
+      render();
+    }
+
+    load();
+  </script>
+</body>
+</html>

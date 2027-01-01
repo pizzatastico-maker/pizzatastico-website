@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pizzatastico – Share &amp; QR Kitchen Viewer (Beta)</title>
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <link rel="icon" type="image/png" href="/assets/images/boy_hd_no_banner.png">
+  <link rel="stylesheet" href="/assets/css/fonts.css">
+  <link rel="stylesheet" href="/assets/css/kitchen.css">
+</head>
+<body class="pz-k-body">
+  <div class="pz-k-shell">
+    <header class="pz-k-header" id="proto-header">
+      <div class="pz-k-header-inner">
+        <div class="pz-k-brand">
+          <img src="/assets/images/boy_hd_no_banner.png" alt="Pizzatastico" class="pz-k-mascot">
+          <div>
+            <div class="pz-k-brand-title">
+              <span>PIZZATASTICO</span>
+              <span class="pz-k-badge">Private Beta · Share Viewer</span>
+            </div>
+            <div class="pz-k-brand-sub">Zero-Backend Browser-Teigplan (#v1) · Geschützter Prototyp</div>
+          </div>
+        </div>
+        <div class="pz-k-controls">
+          <a href="/beta/" class="pz-k-btn pz-k-btn-sm">← Live-Cockpit</a>
+          <button id="btn-sim-recipient" type="button" class="pz-k-btn pz-k-btn-sm">👁️ Empfänger-Ansicht simulieren</button>
+          <button id="btn-lang" type="button" class="pz-k-btn pz-k-btn-sm">DE</button>
+          <button id="btn-weight" type="button" class="pz-k-btn pz-k-btn-sm">g</button>
+          <button id="btn-temp" type="button" class="pz-k-btn pz-k-btn-sm">°C</button>
+          <button id="btn-theme" type="button" class="pz-k-btn pz-k-btn-sm">☀️</button>
+          <span id="owner-user-pill" class="pz-k-pill pz-k-hidden"></span>
+          <button id="btn-logout" type="button" class="pz-k-btn pz-k-btn-sm pz-k-btn-danger pz-k-hidden">Abmelden</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Strict Three-Layer Owner Auth Gate (Blocks all hash decoding & UI until authorized) -->
+    <section id="auth-gate" class="pz-k-auth-wrap">
+      <div class="pz-k-auth-card">
+        <div class="pz-k-auth-icon">🔒</div>
+        <h1>Privater Share-Viewer Prototyp</h1>
+        <p>
+          Dieser Share- &amp; QR-Prototyp ist während der Beta-Phase vollständig hinter deinem Inhaber-Konto geschützt. Erst nach erfolgreicher Anmeldung wird der Rezept-Link lokal dekodiert.
+        </p>
+        <button id="btn-google-login" type="button" class="pz-k-btn pz-k-btn-primary pz-k-auth-btn">
+          Mit Inhaber-Google-Konto anmelden
+        </button>
+        <p id="auth-error" class="pz-k-auth-error pz-k-hidden"></p>
+      </div>
+    </section>
+
+    <!-- Main Viewer Container (Hidden & Empty until Auth Gate succeeds) -->
+    <main id="app-main" class="pz-k-main pz-k-hidden">
+      <div id="sim-exit-bar" class="pz-k-toolbar-row pz-k-hidden pz-k-no-print">
+        <span class="pz-k-badge pz-k-badge-info">Simulierte Empfänger-Ansicht (so sieht es später ohne Login aus)</span>
+        <button id="btn-exit-sim" type="button" class="pz-k-btn pz-k-btn-sm">✕ Simulation beenden</button>
+      </div>
+
+      <div id="viewer-container"></div>
+
+      <footer id="recipient-footer" class="pz-k-recipient-footer pz-k-hidden">
+        <div>
+          <div class="pz-k-display" style="font-weight:800;font-size:1rem;">Berechnet mit Pizzatastico</div>
+          <div style="font-size:0.82rem;color:var(--k-text-muted);margin-top:2px;">
+            100 % offline PDE-Teigphysik auf 0,01 g genau — rückwärts vom Wunsch-Essenstermin geplant.
+          </div>
+        </div>
+        <div class="pz-k-store-badges">
+          <a href="https://apps.apple.com/app/id6811171643" target="_blank" rel="noopener">
+            <img src="/assets/images/badges/app-store-badge.svg" alt="Apple App Store">
+          </a>
+          <a href="https://play.google.com/store/apps/details?id=com.pizzatastico.pizzatastico_flutter" target="_blank" rel="noopener">
+            <img src="/assets/images/badges/google-play-badge.svg" alt="Google Play Store">
+          </a>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <script type="module">
+    import {
+      createDemoSessionModel,
+      decodeSharePayload,
+      encodeSharePayload
+    } from '/assets/js/pz-dough-codec.js';
+    import {
+      clearNode,
+      createWakeLockController,
+      el,
+      initFirebaseServices,
+      renderKitchenWorkspace,
+      setupOwnerAuthGate
+    } from '/assets/js/pz-kitchen-ui.js';
+
+    const { auth, db } = initFirebaseServices();
+
+    const state = {
+      authorized: false,
+      lang: 'de',
+      weightUnit: 'metric',
+      tempUnit: 'C',
+      lightTheme: false,
+      focusMode: false,
+      simRecipient: false,
+      model: null,
+      errorMsg: null,
+      hashKey: 'default'
+    };
+
+    let tickTimer = null;
+    let activeTickFn = null;
+
+    const wakeLockCtrl = createWakeLockController(() => {
+      if (state.authorized && state.model) renderViewer();
+    });
+
+    const protoHeader = document.getElementById('proto-header');
+    const simExitBar = document.getElementById('sim-exit-bar');
+    const recipientFooter = document.getElementById('recipient-footer');
+    const viewerContainer = document.getElementById('viewer-container');
+    const btnLang = document.getElementById('btn-lang');
+    const btnWeight = document.getElementById('btn-weight');
+    const btnTemp = document.getElementById('btn-temp');
+    const btnTheme = document.getElementById('btn-theme');
+    const btnSim = document.getElementById('btn-sim-recipient');
+    const btnExitSim = document.getElementById('btn-exit-sim');
+
+    function storageKeyForHash(key) {
+      return `pz_k_done_${key}`;
+    }
+
+    function readLocalDone(key) {
+      try {
+        const raw = localStorage.getItem(storageKeyForHash(key));
+        return raw ? JSON.parse(raw) : {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function writeLocalDone(key, map) {
+      try {
+        localStorage.setItem(storageKeyForHash(key), JSON.stringify(map));
+      } catch (_) {}
+    }
+
+    function updateControls() {
+      btnLang.textContent = state.lang.toUpperCase();
+      btnWeight.textContent = state.weightUnit === 'imperial' ? 'oz' : 'g';
+      btnTemp.textContent = state.tempUnit === 'F' ? '°F' : '°C';
+      btnTheme.textContent = state.lightTheme ? '🌙' : '☀️';
+      document.body.classList.toggle('pz-k-light', state.lightTheme);
+      document.body.classList.toggle('pz-k-focus', state.focusMode);
+      protoHeader.classList.toggle('pz-k-hidden', state.simRecipient);
+      simExitBar.classList.toggle('pz-k-hidden', !state.simRecipient);
+      recipientFooter.classList.toggle('pz-k-hidden', !state.simRecipient || !state.model);
+    }
+
+    btnLang.addEventListener('click', () => {
+      state.lang = state.lang === 'de' ? 'en' : 'de';
+      updateControls();
+      renderViewer();
+    });
+    btnWeight.addEventListener('click', () => {
+      state.weightUnit = state.weightUnit === 'metric' ? 'imperial' : 'metric';
+      updateControls();
+      renderViewer();
+    });
+    btnTemp.addEventListener('click', () => {
+      state.tempUnit = state.tempUnit === 'C' ? 'F' : 'C';
+      updateControls();
+      renderViewer();
+    });
+    btnTheme.addEventListener('click', () => {
+      state.lightTheme = !state.lightTheme;
+      updateControls();
+    });
+    btnSim.addEventListener('click', () => {
+      state.simRecipient = true;
+      updateControls();
+    });
+    btnExitSim.addEventListener('click', () => {
+      state.simRecipient = false;
+      updateControls();
+    });
+
+    async function loadFromHash() {
+      if (!state.authorized) return;
+      const rawHash = window.location.hash || '';
+      state.errorMsg = null;
+      if (!rawHash || rawHash === '#') {
+        state.model = null;
+        state.hashKey = 'empty';
+        renderViewer();
+        return;
+      }
+      try {
+        state.model = await decodeSharePayload(rawHash);
+        state.hashKey = rawHash.slice(1, 33);
+      } catch (err) {
+        state.model = null;
+        state.errorMsg = err && err.message ? err.message : String(err);
+      }
+      renderViewer();
+    }
+
+    function renderViewer() {
+      if (!state.authorized) return;
+      activeTickFn = null;
+      updateControls();
+
+      if (!state.model) {
+        clearNode(viewerContainer);
+        const card = el('div', 'pz-k-card');
+        if (state.errorMsg) {
+          card.appendChild(
+            el('h2', 'pz-k-display', state.lang === 'en' ? 'Invalid Share Link' : 'Ungültiger Share-Link')
+          );
+          const errP = el('p', 'pz-k-auth-error', state.errorMsg);
+          card.appendChild(errP);
+        } else {
+          card.appendChild(
+            el(
+              'h2',
+              'pz-k-display',
+              state.lang === 'en' ? 'Zero-Backend Share & QR Viewer' : 'Zero-Backend Share- & QR-Viewer'
+            )
+          );
+          const info = el(
+            'p',
+            null,
+            state.lang === 'en'
+              ? 'Open a recipe in /beta/ and click "Copy Share Link" or "QR Code" — or load a 24h Neapolitan demo hash right here.'
+              : 'Wähle im Live-Cockpit (/beta/) ein Rezept oder eine Session und klicke auf „Share-Link kopieren“ oder „QR-Code“ — oder lade hier direkt eine 24h-Neapolitana Demo.'
+          );
+          info.style.color = 'var(--k-text-muted)';
+          info.style.fontSize = '0.9rem';
+          card.appendChild(info);
+        }
+
+        const actions = el('div', 'pz-k-action-bar');
+        const btnDemo = el(
+          'button',
+          'pz-k-btn pz-k-btn-primary',
+          state.lang === 'en' ? '🍕 Load 24h Demo Hash' : '🍕 24h-Demo-Link laden'
+        );
+        btnDemo.type = 'button';
+        btnDemo.addEventListener('click', async () => {
+          const demo = createDemoSessionModel();
+          const hash = await encodeSharePayload(demo);
+          window.location.hash = '#' + hash;
+        });
+        const linkBeta = el('a', 'pz-k-btn', state.lang === 'en' ? '← Go to Live Cockpit' : '← Zum Live-Cockpit');
+        linkBeta.href = '/beta/';
+        actions.append(btnDemo, linkBeta);
+        card.appendChild(actions);
+        viewerContainer.appendChild(card);
+        return;
+      }
+
+      const doneMap = readLocalDone(state.hashKey);
+      const res = renderKitchenWorkspace({
+        container: viewerContainer,
+        model: state.model,
+        lang: state.lang,
+        weightUnit: state.weightUnit,
+        tempUnit: state.tempUnit,
+        localDoneMap: doneMap,
+        onToggleLocalStep: (pid) => {
+          const updated = readLocalDone(state.hashKey);
+          updated[String(pid)] = !updated[String(pid)];
+          writeLocalDone(state.hashKey, updated);
+          renderViewer();
+        },
+        wakeLockCtrl,
+        isFocusMode: state.focusMode,
+        onToggleFocusMode: () => {
+          state.focusMode = !state.focusMode;
+          updateControls();
+          renderViewer();
+        }
+      });
+      activeTickFn = res.tick;
+    }
+
+    window.addEventListener('hashchange', () => {
+      loadFromHash();
+    });
+
+    setupOwnerAuthGate({
+      auth,
+      db,
+      onSignedOut: () => {
+        state.authorized = false;
+        state.model = null;
+        if (tickTimer) {
+          clearInterval(tickTimer);
+          tickTimer = null;
+        }
+        activeTickFn = null;
+        clearNode(viewerContainer);
+      },
+      onAuthorized: () => {
+        state.authorized = true;
+        if (tickTimer) clearInterval(tickTimer);
+        tickTimer = setInterval(() => {
+          if (activeTickFn) activeTickFn();
+        }, 1000);
+        loadFromHash();
+      }
+    });
+  </script>
+</body>
+</html>

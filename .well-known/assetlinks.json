@@ -1,0 +1,16 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.pizzatastico.pizzatastico_flutter",
+      "sha256_cert_fingerprints": [
+        "4C:4C:00:83:8D:6C:AE:5D:C5:A5:A5:A1:ED:BD:A8:91:C1:17:41:E7:56:81:4A:C9:7E:01:70:09:19:1D:A4:1F",
+        "D9:F5:28:F8:A8:34:C6:E2:92:A6:01:D2:2E:9B:D4:22:A5:0E:36:B1:82:B7:0B:17:68:38:94:C6:C9:5C:6F:8D",
+        "2B:BE:01:C0:DF:E3:75:E3:7A:BC:6A:EF:36:D1:FE:53:27:15:F3:02:01:AA:34:59:41:67:53:04:97:0F:BB:79"
+      ]
+    }
+  }
+]

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pizzatastico</title>
+  <meta name="robots" content="noindex, nofollow">
+  <script>
+    (function () {
+      var m = (window.location.pathname || '').match(/^\/r\/([A-Za-z0-9]{6,16})\/?$/);
+      if (m) {
+        window.location.replace('/r/?s=' + encodeURIComponent(m[1]));
+      }
+    })();
+  </script>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: #f6f1ea;
+      color: #1f1712;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      text-align: center;
+    }
+    .box {
+      max-width: 420px;
+      background: #fff;
+      border: 1px solid #e4d8c8;
+      border-radius: 20px;
+      padding: 28px;
+    }
+    a {
+      display: inline-block;
+      margin-top: 14px;
+      padding: 10px 20px;
+      background: #9e3316;
+      color: #fff;
+      border-radius: 10px;
+      text-decoration: none;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>404</h1>
+    <p>Diese Seite wurde nicht gefunden.</p>
+    <a href="https://pizzatastico.com/">Zur Startseite</a>
+  </div>
+</body>
+</html>
